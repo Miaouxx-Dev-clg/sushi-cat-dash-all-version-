@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <title>Sushi Cat Dash - Miaouxx Studio</title>
+    <style>
+        body { margin: 0; background: #111; display: flex; justify-content: center; align-items: center; height: 100vh; font-family: 'Arial', sans-serif; overflow: hidden; }
+        canvas { border: 4px solid #555; background: #2a2a2a; image-rendering: pixelated; box-shadow: 0 0 20px black; }
+        .info { position: absolute; top: 10px; color: white; font-size: 12px; }
+    </style>
+</head>
+<body>
+    <canvas id="gameCanvas"></canvas>
+
+<script>
+const canvas = document.getElementById("gameCanvas");
+const ctx = canvas.getContext("2d");
+canvas.width = 640;
+canvas.height = 360;
+
+// VARIABLES
+let score = 0;
+let gameActive = true;
+let speed = 4;
+let frames = 0;
+
+const cat = {
+    x: 60, y: 280, w: 40, h: 40,
+    color: "#FFC0CB", // Rose
+    vY: 0, gravity: 0.7, jumpForce: -13,
+    isGrounded: false,
+    isGreen: false,
+    greenProgress: 0 // De 0 à 100
+};
+
+let obstacles = [];
+let sushis = [];
+
+// COMMANDES
+window.addEventListener("keydown", (e) => {
+    if (e.code === "Space") {
+        if (!gameActive && cat.greenProgress >= 100) restart();
+        else if (cat.isGrounded && gameActive) {
+            cat.vY = cat.jumpForce;
+            cat.isGrounded = false;
+        }
+    }
+});
+
+function update() {
+    if (!gameActive) {
+        if (cat.greenProgress < 100) cat.greenProgress += 2;
+        draw();
+        requestAnimationFrame(update);
+        return;
+    }
+
+    frames++;
+    speed += 0.0005;
+
+    // Physique du chat
+    cat.vY += cat.gravity;
+    cat.y += cat.vY;
+    if (cat.y + cat.h > 320) {
+        cat.y = 320 - cat.h;
+        cat.vY = 0;
+        cat.isGrounded = true;
+    }
+
+    // Obstacles (Wasabi)
+    if (frames % 100 === 0) obstacles.push({ x: 640, y: 280, w: 30, h: 40 });
+    obstacles.forEach((obs, i) => {
+        obs.x -= speed;
+        if (cat.x < obs.x + obs.w && cat.x + cat.w > obs.x && cat.y < obs.y + obs.h && cat.y + cat.h > obs.y) {
+            gameActive = false;
+            cat.isGreen = true;
+        }
+        if (obs.x < -40) obstacles.splice(i, 1);
+    });
+
+    // Sushis
+    if (frames % 150 === 0) sushis.push({ x: 640, y: 150 + Math.random()*100, w: 25, h: 15 });
+    sushis.forEach((s, i) => {
+        s.x -= speed;
+        if (cat.x < s.x + s.w && cat.x + cat.w > s.x && cat.y < s.y + s.h && cat.y + cat.h > s.y) {
+            sushis.splice(i, 1);
+            score += 10;
+        }
+        if (s.x < -40) sushis.splice(i, 1);
+    });
+
+    draw();
+    requestAnimationFrame(update);
+}
+
+function draw() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    
+    // Sol
+    ctx.fillStyle = "#555";
+    ctx.fillRect(0, 320, canvas.width, 40);
+
+    // Dessin Sushis
+    sushis.forEach(s => {
+        ctx.fillStyle = "white"; ctx.fillRect(s.x, s.y, s.w, s.h);
+        ctx.fillStyle = "red"; ctx.fillRect(s.x+5, s.y, s.w-10, 5);
+    });
+
+    // Dessin Wasabi
+    ctx.fillStyle = "#64C832";
+    obstacles.forEach(o => ctx.fillRect(o.x, o.y, o.w, o.h));
+
+    // DESSIN DU CHAT NINJA
+    ctx.fillStyle = cat.color;
+    ctx.fillRect(cat.x, cat.y, cat.w, cat.h);
+
+    if (cat.isGreen) {
+        ctx.fillStyle = "#64C832";
+        let hVert = (cat.h * cat.greenProgress) / 100;
+        ctx.fillRect(cat.x, cat.y + cat.h - hVert, cat.w, hVert);
+    }
+
+    // Yeux
+    if (cat.greenProgress >= 100) {
+        ctx.fillStyle = "black";
+        ctx.font = "14px Arial";
+        ctx.fillText("X X", cat.x + 8, cat.y + 20);
+    } else {
+        ctx.fillStyle = "black";
+        ctx.fillRect(cat.x + 10, cat.y + 10, 6, 6);
+        ctx.fillRect(cat.x + 24, cat.y + 10, 6, 6);
+    }
+
+    // Score
+    ctx.fillStyle = "white";
+    ctx.font = "bold 16px Arial";
+    ctx.fillText("SCORE: " + score, 20, 30);
+
+    // Game Over
+    if (!gameActive && cat.greenProgress >= 100) {
+        ctx.fillStyle = "rgba(0,0,0,0.7)";
+        ctx.fillRect(0,0,canvas.width, canvas.height);
+        ctx.fillStyle = "#64C832";
+        ctx.font = "30px Arial";
+        ctx.textAlign = "center";
+        ctx.fillText("ARGH TROP PIQUANT !", canvas.width/2, 160);
+        ctx.fillStyle = "white";
+        ctx.font = "18px Arial";
+        ctx.fillText("Score: " + score + " - ESPACE pour rejouer", canvas.width/2, 210);
+        ctx.textAlign = "left";
+    }
+}
+
+function restart() {
+    score = 0; speed = 4; obstacles = []; sushis = [];
+    cat.y = 280; cat.isGreen = false; cat.greenProgress = 0;
+    gameActive = true;
+}
+
+update();
+</script>
+</body>
+</html>

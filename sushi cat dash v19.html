@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>MIAOUXX LEGENDARY</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@900&display=swap');
+        
+        * { margin: 0; padding: 0; box-sizing: border-box; touch-action: none; user-select: none; -webkit-user-select: none; }
+        body { background: #000; overflow: hidden; font-family: 'Orbitron', sans-serif; height: 100vh; width: 100vw; }
+        canvas { display: block; width: 100%; height: 100%; }
+        
+        /* Interface UI par-dessus le canvas */
+        #ui-layer {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            pointer-events: none; display: flex; flex-direction: column; justify-content: space-between;
+        }
+        #score-box {
+            padding: 40px 20px; text-align: left;
+            font-size: 24px; color: #fff; text-shadow: 0 0 10px #00FFFF;
+        }
+        
+        /* Menu de Démarrage / Fin */
+        #menu-screen {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0, 0, 0, 0.85); backdrop-filter: blur(5px);
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            z-index: 999; pointer-events: auto; transition: opacity 0.3s;
+        }
+        h1 {
+            font-size: 10vw; color: transparent; 
+            background: linear-gradient(to bottom, #FFD700, #FF8C00);
+            -webkit-background-clip: text; background-clip: text;
+            text-shadow: 0px 0px 30px rgba(255, 165, 0, 0.5);
+            margin-bottom: 10px; text-align: center; line-height: 1;
+        }
+        p { color: #ccc; margin-bottom: 30px; font-size: 4vw; text-transform: uppercase; letter-spacing: 2px; text-align: center; }
+        
+        button {
+            background: linear-gradient(45deg, #00FFFF, #0088FF);
+            border: none; padding: 15px 50px; border-radius: 50px;
+            font-family: 'Orbitron', sans-serif; font-size: 20px; font-weight: bold; color: #000;
+            box-shadow: 0 0 20px #00FFFF; cursor: pointer; transform: scale(1); transition: 0.2s;
+        }
+        button:active { transform: scale(0.95); box-shadow: 0 0 10px #00FFFF; }
+        
+        .hidden { opacity: 0; pointer-events: none; }
+    </style>
+</head>
+<body>
+
+    <div id="menu-screen">
+        <h1>SUSHI CAT<br>LEGENDARY</h1>
+        <p id="sub-text">MIAOUXX STUDIO PRESENTS</p>
+        <button onclick="startGame()">JOUER</button>
+    </div>
+
+    <div id="ui-layer">
+        <div id="score-box">SCORE: <span id="scoreVal">0</span></div>
+    </div>
+
+    <canvas id="gameCanvas"></canvas>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+const menu = document.getElementById('menu-screen');
+const subText = document.getElementById('sub-text');
+const scoreEl = document.getElementById('scoreVal');
+
+let W, H;
+function resize() {
+    W = canvas.width = window.innerWidth;
+    H = canvas.height = window.innerHeight;
+}
+window.addEventListener('resize', resize);
+resize();
+
+// --- Configuration ---
+let game = { running: false, speed: 0, frames: 0, score: 0 };
+let player = { 
+    x: 0, y: 0, r: 0, vy: 0, 
+    angle: 0, grounded: false, 
+    invincible: false, invTimer: 0,
+    dead: false, deathType: '' // 'wasabi' ou 'capture'
+};
+let entities = [];
+let particles = [];
+let stars = [];
+
+// Création des étoiles pour le fond
+for(let i=0; i<50; i++) stars.push({x: Math.random()*W, y: Math.random()*H, s: Math.random()*2});
+
+function startGame() {
+    game.running = true; game.speed = 10; game.frames = 0; game.score = 0;
+    player = { x: W * 0.15, y: H * 0.7, r: W * 0.06, vy: 0, angle: 0, grounded: false, invincible: false, invTimer: 0, dead: false, deathType: '' };
+    if(player.r > 50) player.r = 50; // Max size
+    
+    entities = []; particles = [];
+    menu.classList.add('hidden');
+    loop();
+}
+
+// Contrôles
+window.addEventListener('pointerdown', jump);
+window.addEventListener('keydown', (e) => { if(e.code === 'Space') jump(); });
+
+function jump() {
+    if(!game.running && player.dead) {
+        // Retour au menu après mort
+        menu.classList.remove('hidden');
+        return;
+    }
+    if(player.grounded && game.running) {
+        player.vy = -H * 0.028; // Saut proportionnel
+        player.grounded = false;
+        createParticles(player.x, player.y + player.r, 10, '#fff'); // Poussière
+    }
+}
+
+function createParticles(x, y, count, color) {
+    for(let i=0; i<count; i++) {
+        particles.push({
+            x: x, y: y, color: color,
+            vx: (Math.random()-0.5)*10, vy: (Math.random()-0.5)*10,
+            life: 1.0
+        });
+    }
+}
+
+// --- DESSIN DU CHAT (GUIZMO) ---
+function drawGuizmo(x, y, r, angle) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(angle);
+
+    // Effet Invincible (Halo)
+    if(player.invincible) {
+        ctx.shadowBlur = 30; ctx.shadowColor = "gold";
+    }
+
+    // Corps
+    ctx.fillStyle = player.deathType === 'wasabi' ? "#4CBB17" : "#8B4513"; // Devient vert si Wasabi
+    ctx.beginPath();
+    ctx.roundRect(-r, -r*0.8, r*2, r*1.6, 10);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+
+    // Rayures
+    ctx.fillStyle = "#3E2723";
+    ctx.fillRect(-r*0.5, -r*0.8, r*0.2, r*1.6);
+    ctx.fillRect(0, -r*0.8, r*0.2, r*1.6);
+    ctx.fillRect(r*0.5, -r*0.8, r*0.2, r*1.6);
+
+    // Tête
+    ctx.fillStyle = player.deathType === 'wasabi' ? "#4CBB17" : "#8B4513";
+    ctx.beginPath(); ctx.arc(r*0.8, -r*0.5, r*0.6, 0, Math.PI*2); ctx.fill();
+
+    // Oreilles
+    ctx.beginPath(); ctx.moveTo(r*0.6, -r); ctx.lineTo(r, -r*1.5); ctx.lineTo(r*1.2, -r); ctx.fill();
+    
+    // Yeux
+    ctx.fillStyle = "white";
+    ctx.beginPath(); ctx.arc(r*1, -r*0.6, r*0.2, 0, Math.PI*2); ctx.fill();
+    ctx.fillStyle = "black";
+    ctx.beginPath(); ctx.arc(r*1.1, -r*0.6, r*0.08, 0, Math.PI*2); ctx.fill();
+
+    // Queue (animée si pas mort)
+    if(!player.dead) {
+        ctx.strokeStyle = "#8B4513"; ctx.lineWidth = 8; ctx.lineCap = "round";
+        let tailWag = Math.sin(game.frames * 0.5) * 10;
+        ctx.beginPath(); ctx.moveTo(-r, 0); ctx.quadraticCurveTo(-r*1.5, tailWag, -r*1.8, -10); ctx.stroke();
+    }
+
+    // Flammes (Turbo)
+    if(game.running && player.grounded) {
+        ctx.fillStyle = `rgba(255, ${Math.random()*100}, 0, 0.6)`;
+        ctx.beginPath(); ctx.arc(-r, 0, r*0.5, 0, Math.PI*2); ctx.fill();
+    }
+
+    ctx.restore();
+}
+
+function loop() {
+    // Nettoyage
+    ctx.fillStyle = "#050510";
+    ctx.fillRect(0, 0, W, H);
+
+    // --- Background (Étoiles Parallaxe) ---
+    ctx.fillStyle = "white";
+    stars.forEach(s => {
+        s.x -= (game.speed * 0.1); 
+        if(s.x < 0) s.x = W;
+        ctx.globalAlpha = Math.random();
+        ctx.fillRect(s.x, s.y, s.s, s.s);
+    });
+    ctx.globalAlpha = 1;
+
+    // --- Sol ---
+    let groundY = H * 0.8;
+    // Dégradé Cyberpunk
+    let grad = ctx.createLinearGradient(0, groundY, 0, H);
+    grad.addColorStop(0, "#FF00FF"); grad.addColorStop(1, "#0000FF");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, groundY, W, H-groundY);
+    
+    // Lignes grille sol
+    ctx.strokeStyle = "rgba(255,255,255,0.3)"; ctx.lineWidth = 2;
+    let offset = (game.frames * game.speed) % 100;
+    for(let i=0; i<W+100; i+=100) {
+        ctx.beginPath(); ctx.moveTo(i - offset, groundY); ctx.lineTo(i - offset - 100, H); ctx.stroke();
+    }
+
+    if(game.running) {
+        game.frames++;
+        game.speed += 0.005;
+        scoreEl.innerText = game.score;
+
+        // Physique Joueur
+        player.vy += H * 0.0015; // Gravité
+        player.y += player.vy;
+        
+        // Rotation saut
+        if(!player.grounded) player.angle += 0.1;
+        else {
+            player.angle = 0; // Reset angle au sol
+            player.y = groundY - player.r*0.8; 
+            player.vy = 0; 
+            player.grounded = true;
+        }
+
+        // Timer Invincibilité
+        if(player.invincible) {
+            player.invTimer--;
+            if(player.invTimer <= 0) player.invincible = false;
+        }
+
+        // --- Spawner ---
+        if(game.frames % 60 === 0) {
+            let rand = Math.random();
+            let type = 'obstacle';
+            let y = groundY - 40;
+            let w = 40, h = 40;
+
+            if(rand < 0.1) { type = 'arm'; y = -100; h = groundY - 150; } // Bras
+            else if(rand < 0.4) { type = 'sushi'; y = groundY - 100 - Math.random()*150; w=30; h=20; }
+            
+            entities.push({ x: W + 100, y: y, w: w, h: h, type: type, active: true, gold: Math.random() < 0.2 });
+        }
+
+        // --- Gestion Entités ---
+        for(let i = entities.length - 1; i >= 0; i--) {
+            let e = entities[i];
+            e.x -= game.speed;
+
+            // Bras animé
+            if(e.type === 'arm') e.y = -100 + Math.sin(game.frames*0.05) * 100;
+
+            // Collision AABB simple
+            let pRight = player.x + player.r;
+            let pLeft = player.x - player.r;
+            let pTop = player.y - player.r;
+            let pBot = player.y + player.r;
+
+            // Hitbox ajustée
+            if(pRight > e.x && pLeft < e.x + e.w && pBot > e.y && pTop < e.y + e.h && e.active) {
+                
+                if(e.type === 'sushi') {
+                    // Manger Sushi
+                    createParticles(e.x, e.y, 8, e.gold ? 'gold' : 'white');
+                    game.score += e.gold ? 30 : 10;
+                    if(e.gold) { player.invincible = true; player.invTimer = 180; }
+                    e.active = false;
+                } 
+                else if (player.invincible && e.type !== 'sushi') {
+                    // Destruction si invincible
+                    createParticles(e.x, e.y, 15, 'orange');
+                    game.score += 5;
+                    e.active = false;
+                }
+                else {
+                    // MORT
+                    game.running = false;
+                    player.dead = true;
+                    player.deathType = (e.type === 'arm') ? 'capture' : 'wasabi';
+                    
+                    // Mise à jour du menu de fin
+                    let msg = "";
+                    if(player.deathType === 'wasabi') {
+                        msg = "« Ah... c’était pas de l’avocat... »";
+                        createParticles(player.x, player.y, 50, '#4CBB17'); // Explosion verte
+                    } else {
+                        msg = "GUIZMO CAPTURÉ !";
+                    }
+                    
+                    setTimeout(() => {
+                        document.querySelector('h1').innerHTML = msg;
+                        document.querySelector('h1').style.fontSize = "5vw"; // Plus petit pour le texte long
+                        subText.innerText = "SCORE FINAL: " + game.score;
+                        document.querySelector('button').innerText = "REJOUER";
+                        menu.classList.remove('hidden');
+                    }, 1000); // Petit délai dramatique
+                }
+            }
+        }
+    }
+
+    // --- Rendu Objets ---
+    entities.forEach(e => {
+        if(!e.active) return;
+        if(e.type === 'obstacle') {
+            ctx.fillStyle = "#00FF00"; ctx.shadowBlur = 10; ctx.shadowColor = "#00FF00";
+            ctx.fillRect(e.x, e.y, e.w, e.h);
+        } else if (e.type === 'sushi') {
+            ctx.fillStyle = e.gold ? "#FFD700" : "#FFF"; ctx.shadowBlur = 10; ctx.shadowColor = ctx.fillStyle;
+            ctx.fillRect(e.x, e.y, e.w, e.h);
+            ctx.fillStyle = "red"; ctx.fillRect(e.x+10, e.y, 10, e.h);
+        } else if (e.type === 'arm') {
+            ctx.fillStyle = "#888"; ctx.shadowBlur = 0;
+            ctx.fillRect(e.x + 10, 0, 20, e.y + e.h); // Câble
+            ctx.fillStyle = "#555";
+            ctx.fillRect(e.x, e.y + e.h, 40, 20); // Pince
+        }
+        ctx.shadowBlur = 0;
+    });
+
+    // --- Rendu Particules ---
+    particles.forEach((p, index) => {
+        p.x += p.vx; p.y += p.vy; p.life -= 0.02;
+        ctx.globalAlpha = p.life; ctx.fillStyle = p.color;
+        ctx.beginPath(); ctx.arc(p.x, p.y, 3, 0, Math.PI*2); ctx.fill();
+        if(p.life <= 0) particles.splice(index, 1);
+    });
+    ctx.globalAlpha = 1;
+
+    drawGuizmo(player.x, player.y, player.r, player.angle);
+
+    if(game.running || player.dead) requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>

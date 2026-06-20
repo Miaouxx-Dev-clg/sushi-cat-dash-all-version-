@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>MIAOUXX LEGEND</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Bangers&display=swap');
+        * { margin: 0; padding: 0; box-sizing: border-box; touch-action: none; }
+        body { background: #000; overflow: hidden; font-family: 'Bangers', cursive; }
+        canvas { display: block; width: 100vw; height: 100vh; }
+        #ui {
+            position: absolute; inset: 0; pointer-events: none;
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+        }
+        #hud {
+            position: absolute; top: 20px; left: 20px; color: #fff; font-size: 40px;
+            text-shadow: 3px 3px 0 #000, 0 0 10px #00fbff;
+        }
+        #menu {
+            position: absolute; inset: 0; background: rgba(0,0,0,0.7);
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            backdrop-filter: blur(10px); z-index: 100;
+        }
+        h1 { font-size: 80px; color: #fff; text-shadow: 5px 5px 0 #0099ff; text-align: center; }
+        .btn {
+            background: #fff; color: #000; border: 4px solid #0099ff;
+            padding: 15px 40px; font-size: 30px; font-family: 'Bangers';
+            border-radius: 50px; cursor: pointer; pointer-events: auto; margin-top: 20px;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="hud">SCORE: <span id="sVal">0</span></div>
+
+    <div id="menu">
+        <h1 id="title">MIAOUXX<br>DASH</h1>
+        <button class="btn" onclick="boot()">START</button>
+    </div>
+
+    <canvas id="c"></canvas>
+
+<script>
+const canvas = document.getElementById("c");
+const ctx = canvas.getContext("2d");
+let w, h, scale;
+
+function resize() {
+    w = canvas.width = window.innerWidth;
+    h = canvas.height = window.innerHeight;
+    scale = Math.min(w/800, h/400);
+}
+window.addEventListener('resize', resize);
+resize();
+
+let g = { active: false, score: 0, speed: 0, frames: 0, shake: 0 };
+let p = { x: 100, y: 0, w: 70, h: 45, vy: 0, jump: -18, g: 0.8, ground: false, mode: 'normal', t: 0, rot: 0 };
+let objs = [], parts = [];
+
+function boot() {
+    document.getElementById("menu").style.display = "none";
+    g = { active: true, score: 0, speed: 8 * scale, frames: 0, shake: 0 };
+    p = { x: w * 0.15, y: h*0.7, w: 70*scale, h: 45*scale, vy: 0, jump: -17*scale, g: 0.8*scale, ground: false, mode: 'normal', t: 0, rot: 0 };
+    objs = []; parts = [];
+    loop();
+}
+
+function spawnPart(x, y, color, n=10) {
+    for(let i=0; i<n; i++) parts.push({x, y, vx:(Math.random()-0.5)*15, vy:(Math.random()-0.5)*15, l:1, c:color});
+}
+
+window.addEventListener("pointerdown", () => {
+    if(g.active && p.ground) {
+        p.vy = p.jump; p.ground = false;
+        spawnPart(p.x, p.y+p.h, "#fff", 5);
+    } else if (!g.active && g.frames > 30) {
+        boot();
+    }
+});
+
+function drawGuizmo() {
+    ctx.save();
+    ctx.translate(p.x + p.w/2, p.y + p.h/2);
+    
+    // Animation de rotation dans les airs
+    if(!p.ground) p.rot += 0.1; else p.rot = 0;
+    ctx.rotate(p.rot);
+
+    // Effet OM (Allez l'OM !)
+    if(p.mode === 'om') {
+        ctx.shadowBlur = 20; ctx.shadowColor = "#0099ff";
+        ctx.fillStyle = "#fff";
+    } else {
+        ctx.fillStyle = "#8B4513";
+    }
+
+    // Corps du chat (Forme plus sympa)
+    ctx.beginPath();
+    ctx.roundRect(-p.w/2, -p.h/2, p.w, p.h, 15);
+    ctx.fill();
+
+    // Rayures ou Bandes OM
+    ctx.fillStyle = p.mode === 'om' ? "#0099ff" : "#3E2723";
+    ctx.fillRect(-p.w/4, -p.h/2, 10*scale, p.h);
+    ctx.fillRect(p.w/8, -p.h/2, 10*scale, p.h);
+
+    // Tête & Oreilles
+    ctx.fillStyle = p.mode === 'om' ? "#fff" : "#8B4513";
+    ctx.beginPath(); ctx.arc(p.w/2.5, -p.h/4, 18*scale, 0, Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(p.w/3, -p.h/2); ctx.lineTo(p.w/2, -p.h/1.2); ctx.lineTo(p.w/1.5, -p.h/2); ctx.fill();
+
+    // Yeux
+    ctx.fillStyle = "#000";
+    ctx.beginPath(); ctx.arc(p.w/2, -p.h/4, 3*scale, 0, Math.PI*2); ctx.fill();
+
+    ctx.restore();
+}
+
+function loop() {
+    if(!g.active) return;
+    g.frames++; g.speed += 0.002;
+    if(g.shake > 0) g.shake *= 0.9;
+
+    // Physique
+    p.vy += p.g; p.y += p.vy;
+    let floor = h * 0.8;
+    if(p.y + p.h > floor) { p.y = floor - p.h; p.vy = 0; p.ground = true; }
+
+    if(p.mode === 'om') { p.t--; if(p.t <= 0) p.mode = 'normal'; }
+
+    // Spawn
+    if(g.frames % 50 === 0) {
+        let r = Math.random();
+        if(r < 0.4) objs.push({x:w+100, y:floor-50*scale, w:50*scale, h:50*scale, t:'wasabi'});
+        else if(r < 0.8) objs.push({x:w+100, y:floor-150*scale-Math.random()*100, w:40*scale, h:30*scale, t:'sushi', om:Math.random()<0.15});
+        else objs.push({x:w+100, y:-100, w:50*scale, h:floor-100, t:'pince'});
+    }
+
+    // Update Objets
+    for(let i=objs.length-1; i>=0; i--) {
+        let o = objs[i];
+        o.x -= g.speed;
+        if(o.t === 'pince') o.y = -100 + Math.sin(g.frames*0.05)*50;
+
+        // Collision
+        if(p.x < o.x + o.w && p.x + p.w > o.x && p.y < o.y + o.h && p.y + p.h > o.y) {
+            if(o.t === 'sushi') {
+                spawnPart(o.x, o.y, o.om ? "#0099ff" : "#fff");
+                g.score += o.om ? 50 : 10;
+                if(o.om) { p.mode = 'om'; p.t = 300; g.shake = 10; }
+                objs.splice(i, 1);
+            } else if (p.mode === 'om') {
+                spawnPart(o.x, o.y, "#0099ff", 15);
+                objs.splice(i, 1);
+            } else {
+                g.active = false; g.shake = 20;
+                document.getElementById("menu").style.display = "flex";
+                document.getElementById("title").innerText = o.t === 'wasabi' ? "C'ÉTAIT PAS\nDE L'AVOCAT !" : "GUIZMO\nATTRAPÉ !";
+            }
+        }
+        if(o.x < -100) objs.splice(i,1);
+    }
+
+    render();
+    requestAnimationFrame(loop);
+}
+
+function render() {
+    ctx.save();
+    if(g.shake > 0.5) ctx.translate((Math.random()-0.5)*g.shake, (Math.random()-0.5)*g.shake);
+
+    // Fond
+    let sky = ctx.createLinearGradient(0, 0, 0, h);
+    sky.addColorStop(0, "#000428"); sky.addColorStop(1, "#004e92");
+    ctx.fillStyle = sky; ctx.fillRect(0,0,w,h);
+
+    // Sol
+    ctx.fillStyle = "#fff"; ctx.fillRect(0, h*0.8, w, 4);
+
+    objs.forEach(o => {
+        if(o.t === 'wasabi') {
+            ctx.fillStyle = "#3f3"; ctx.shadowBlur = 15; ctx.shadowColor = "#3f3";
+            ctx.fillRect(o.x, o.y, o.w, o.h);
+        } else if(o.t === 'sushi') {
+            ctx.fillStyle = o.om ? "#0099ff" : "#fff"; ctx.shadowBlur = 15; ctx.shadowColor = ctx.fillStyle;
+            ctx.fillRect(o.x, o.y, o.w, o.h);
+        } else {
+            ctx.fillStyle = "#555"; ctx.fillRect(o.x+o.w/2-5, 0, 10, o.y+o.h);
+            ctx.fillStyle = "#ff0055"; ctx.fillRect(o.x, o.y+o.h, o.w, 20);
+        }
+    });
+    ctx.shadowBlur = 0;
+
+    drawGuizmo();
+
+    parts.forEach((p, i) => {
+        p.x += p.vx; p.y += p.vy; p.l -= 0.02;
+        ctx.globalAlpha = p.l; ctx.fillStyle = p.c;
+        ctx.fillRect(p.x, p.y, 5, 5);
+        if(p.l <= 0) parts.splice(i, 1);
+    });
+    ctx.globalAlpha = 1;
+
+    document.getElementById("sVal").innerText = g.score;
+    ctx.restore();
+}
+</script>
+</body>
+</html>

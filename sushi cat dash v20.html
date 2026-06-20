@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>MIAOUXX CYBER RUN</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Russo+One&display=swap');
+        
+        * { margin: 0; padding: 0; box-sizing: border-box; touch-action: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+        body { 
+            background: #050510; overflow: hidden; font-family: 'Russo One', sans-serif; 
+            height: 100vh; width: 100vw; display: flex; align-items: center; justify-content: center;
+        }
+        canvas { display: block; width: 100%; height: 100%; }
+        
+        /* UI Overlay */
+        #ui {
+            position: absolute; inset: 0; pointer-events: none;
+            display: flex; flex-direction: column; justify-content: space-between; padding: 20px;
+        }
+        .score-box {
+            color: #fff; font-size: 28px; text-shadow: 0 0 10px #00ffff;
+            background: rgba(0,0,0,0.5); padding: 10px 20px; border-radius: 10px;
+            border-left: 4px solid #00ffff; display: inline-block;
+        }
+        
+        /* Menu Screen */
+        #menu {
+            position: absolute; inset: 0; background: rgba(0,0,0,0.9);
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            z-index: 100; pointer-events: auto; backdrop-filter: blur(8px);
+        }
+        h1 {
+            font-size: 10vw; color: white; text-transform: uppercase;
+            text-shadow: 4px 4px 0px #ff0055, 0 0 40px #ff0055;
+            margin-bottom: 10px; text-align: center; font-style: italic;
+        }
+        .btn {
+            background: linear-gradient(90deg, #ff0055, #ff5500);
+            color: white; border: none; padding: 15px 50px; font-size: 24px;
+            font-family: 'Russo One', sans-serif; border-radius: 5px; cursor: pointer;
+            box-shadow: 0 0 20px rgba(255, 0, 85, 0.5); transform: skew(-10deg);
+            transition: 0.2s; margin-top: 20px;
+        }
+        .btn:active { transform: skew(-10deg) scale(0.95); }
+        .tuto { color: #aaa; margin-top: 20px; font-size: 14px; letter-spacing: 1px; }
+    </style>
+</head>
+<body>
+
+    <div id="menu">
+        <h1>NEON<br>GUIZMO</h1>
+        <p style="color:#00ffff; letter-spacing:4px;">MIAOUXX STUDIO</p>
+        <button class="btn" onclick="init()">LANCER</button>
+        <div class="tuto">TAP POUR SAUTER • DOUBLE TAP DOUBLE SAUT</div>
+    </div>
+
+    <div id="ui">
+        <div class="score-box">SCORE: <span id="scoreVal">0</span></div>
+    </div>
+
+    <canvas id="c"></canvas>
+
+<script>
+const c = document.getElementById("c");
+const ctx = c.getContext("2d");
+let W, H;
+
+// Ajustement taille écran
+function resize() {
+    W = c.width = window.innerWidth;
+    H = c.height = window.innerHeight;
+}
+window.addEventListener('resize', resize);
+resize();
+
+// --- Configuration ---
+let game = { active: false, frames: 0, speed: 0, score: 0 };
+let cat = { 
+    x: 0, y: 0, w: 60, h: 40, vy: 0, 
+    grounded: false, jumps: 0, 
+    invincible: false, invTimer: 0,
+    dead: false, deathMsg: ""
+};
+let objs = [];
+let particles = [];
+let bgLayers = [];
+
+// Création des immeubles pour le fond
+for(let i=0; i<3; i++) {
+    let layer = [];
+    for(let j=0; j<10; j++) layer.push({x: j*200, h: 100 + Math.random()*300, w: 80 + Math.random()*100});
+    bgLayers.push(layer);
+}
+
+function init() {
+    document.getElementById("menu").style.display = "none";
+    game = { active: true, frames: 0, speed: 8, score: 0 };
+    cat = { x: W*0.15, y: H*0.6, w: 70, h: 45, vy: 0, grounded: false, jumps: 0, invincible: false, invTimer: 0, dead: false };
+    objs = []; particles = [];
+    loop();
+}
+
+window.addEventListener("pointerdown", () => {
+    if(!game.active && cat.dead) { document.getElementById("menu").style.display = "flex"; return; }
+    if(cat.jumps < 2) {
+        cat.vy = -H * 0.022; // Force du saut
+        cat.jumps++;
+        createParticles(cat.x + cat.w/2, cat.y + cat.h, 5, "#fff");
+    }
+});
+
+// --- DESSIN ---
+
+function drawCity() {
+    // Ciel
+    let grad = ctx.createLinearGradient(0, 0, 0, H);
+    grad.addColorStop(0, "#050510"); grad.addColorStop(1, "#201040");
+    ctx.fillStyle = grad; ctx.fillRect(0,0,W,H);
+
+    // Immeubles (Parallaxe)
+    let colors = ["#151525", "#202035", "#2a2a45"];
+    let speeds = [0.2, 0.5, 0.8];
+
+    bgLayers.forEach((layer, i) => {
+        ctx.fillStyle = colors[i];
+        layer.forEach(b => {
+            // Déplacement
+            if(game.active) b.x -= game.speed * speeds[i];
+            if(b.x + b.w < 0) b.x = W + Math.random()*100;
+            
+            // Dessin
+            let groundY = H*0.85;
+            ctx.fillRect(b.x, groundY - b.h, b.w, b.h);
+            
+            // Fenêtres (seulement pour le plan le plus proche)
+            if(i === 2) {
+                ctx.fillStyle = "rgba(255, 255, 0, 0.1)";
+                for(let fy=0; fy<b.h-20; fy+=40) ctx.fillRect(b.x+10, groundY-b.h+fy+10, b.w-20, 20);
+                ctx.fillStyle = colors[i];
+            }
+        });
+    });
+
+    // Sol Néon
+    ctx.fillStyle = "#000"; ctx.fillRect(0, H*0.85, W, H*0.15);
+    ctx.strokeStyle = "#ff0055"; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(0, H*0.85); ctx.lineTo(W, H*0.85); ctx.stroke();
+}
+
+function drawCat() {
+    let x = cat.x, y = cat.y, w = cat.w, h = cat.h;
+    
+    ctx.save();
+    // Halo invincible
+    if(cat.invincible) {
+        ctx.shadowBlur = 20; ctx.shadowColor = "gold";
+        ctx.strokeStyle = "gold"; ctx.lineWidth = 2;
+        ctx.strokeRect(x-5, y-5, w+10, h+10);
+    }
+
+    // Animation pattes (Run cycle)
+    let legOffset = 0;
+    if(game.active && cat.grounded) {
+        legOffset = Math.sin(game.frames * 0.5) * 8;
+    }
+
+    // Corps Tigré
+    ctx.fillStyle = "#8B4513";
+    ctx.beginPath(); ctx.roundRect(x, y, w, h, 10); ctx.fill();
+    
+    // Rayures
+    ctx.fillStyle = "#3E2723";
+    ctx.fillRect(x+15, y, 5, h); ctx.fillRect(x+30, y, 5, h); ctx.fillRect(x+45, y, 5, h);
+
+    // Tête
+    ctx.fillStyle = "#8B4513";
+    ctx.beginPath(); ctx.arc(x+w-5, y+10, 18, 0, Math.PI*2); ctx.fill();
+
+    // Yeux
+    ctx.fillStyle = cat.dead ? "black" : "white";
+    ctx.beginPath(); ctx.arc(x+w, y+5, 5, 0, Math.PI*2); ctx.fill();
+    if(cat.dead) { ctx.strokeStyle="white"; ctx.lineWidth=2; ctx.beginPath(); ctx.moveTo(x+w-3, y+2); ctx.lineTo(x+w+3, y+8); ctx.moveTo(x+w+3, y+2); ctx.lineTo(x+w-3, y+8); ctx.stroke(); }
+
+    // Oreilles
+    ctx.fillStyle = "#8B4513";
+    ctx.beginPath(); ctx.moveTo(x+w-10, y); ctx.lineTo(x+w, y-15); ctx.lineTo(x+w+10, y); ctx.fill();
+
+    // Pattes (animées)
+    ctx.fillStyle = "#fff"; // Chaussettes blanches
+    ctx.fillRect(x+10 + legOffset, y+h-5, 10, 10); // Arrière gauche
+    ctx.fillRect(x+w-20 - legOffset, y+h-5, 10, 10); // Avant droite
+
+    // Wasabi Overlay
+    if(cat.dead && cat.deathMsg.includes("avocat")) {
+        ctx.fillStyle = "rgba(0, 255, 0, 0.7)";
+        ctx.fillRect(x, y, w, h);
+    }
+
+    ctx.restore();
+}
+
+function createParticles(x, y, n, color) {
+    for(let i=0; i<n; i++) {
+        particles.push({x:x, y:y, vx:(Math.random()-0.5)*10, vy:(Math.random()-0.5)*10, life:1, color:color});
+    }
+}
+
+function loop() {
+    drawCity();
+
+    let groundY = H * 0.85;
+
+    if(game.active) {
+        game.frames++;
+        game.speed += 0.005;
+        document.getElementById("scoreVal").innerText = Math.floor(game.score);
+
+        // Physique Chat
+        cat.vy += H * 0.0012; // Gravité
+        cat.y += cat.vy;
+
+        if(cat.y + cat.h > groundY) {
+            cat.y = groundY - cat.h;
+            cat.vy = 0; cat.grounded = true; cat.jumps = 0;
+        } else {
+            cat.grounded = false;
+        }
+
+        if(cat.invincible) { cat.invTimer--; if(cat.invTimer<=0) cat.invincible=false; }
+
+        // Spawner
+        if(game.frames % 50 === 0) {
+            let r = Math.random();
+            if(r < 0.1) objs.push({type: 'arm', x: W, y: -50, w: 40, h: groundY-100}); 
+            else if(r < 0.4) objs.push({type: 'obs', x: W, y: groundY-40, w: 40, h: 40});
+            else objs.push({type: 'sushi', x: W, y: groundY-100-Math.random()*150, w: 35, h: 25, gold: Math.random()<0.2});
+        }
+
+        // Gestion Objets
+        for(let i=objs.length-1; i>=0; i--) {
+            let o = objs[i];
+            o.x -= game.speed;
+
+            if(o.type === 'arm') o.y = -50 + Math.sin(game.frames*0.1)*50;
+
+            // Collisions
+            if(cat.x < o.x + o.w && cat.x + cat.w > o.x && cat.y < o.y + o.h && cat.y + cat.h > o.y) {
+                if(o.type === 'sushi') {
+                    createParticles(o.x, o.y, 10, o.gold ? "gold" : "white");
+                    game.score += o.gold ? 30 : 10;
+                    if(o.gold) { cat.invincible=true; cat.invTimer=200; }
+                    objs.splice(i, 1);
+                } 
+                else if (cat.invincible && o.type !== 'sushi') {
+                    createParticles(o.x, o.y, 15, "orange");
+                    game.score += 5;
+                    objs.splice(i, 1);
+                }
+                else {
+                    game.active = false; cat.dead = true;
+                    cat.deathMsg = o.type === 'arm' ? "GUIZMO CAPTURÉ !" : "PAS DE L'AVOCAT...";
+                    setTimeout(() => {
+                        document.querySelector("#menu h1").innerHTML = cat.deathMsg;
+                        document.querySelector("#menu h1").style.fontSize = "30px";
+                        document.getElementById("menu").style.display = "flex";
+                    }, 1000);
+                }
+            }
+            if(o.x < -100) objs.splice(i, 1);
+        }
+    }
+
+    // Dessin Objets
+    objs.forEach(o => {
+        ctx.shadowBlur = 10;
+        if(o.type === 'obs') {
+            ctx.fillStyle = "#00ff00"; ctx.shadowColor = "#00ff00";
+            ctx.fillRect(o.x, o.y, o.w, o.h);
+            // Piques graphiques
+            ctx.fillStyle = "#005500"; ctx.beginPath(); 
+            ctx.moveTo(o.x, o.y); ctx.lineTo(o.x+o.w/2, o.y-10); ctx.lineTo(o.x+o.w, o.y); ctx.fill();
+        } 
+        else if (o.type === 'sushi') {
+            ctx.fillStyle = o.gold ? "gold" : "white"; ctx.shadowColor = ctx.fillStyle;
+            ctx.fillRect(o.x, o.y, o.w, o.h);
+            ctx.fillStyle = "#ff0000"; ctx.fillRect(o.x+10, o.y, 10, o.h);
+        }
+        else if (o.type === 'arm') {
+            ctx.fillStyle = "#555"; ctx.shadowBlur = 0;
+            ctx.fillRect(o.x+15, 0, 10, o.y+o.h); // Cable
+            ctx.fillStyle = "#888"; 
+            ctx.fillRect(o.x, o.y+o.h, 40, 20); // Pince
+            ctx.fillStyle = "red"; ctx.fillRect(o.x+5, o.y+o.h+5, 5, 5); // Oeil robot
+        }
+        ctx.shadowBlur = 0;
+    });
+
+    drawCat();
+
+    // Particules
+    particles.forEach((p, i) => {
+        p.x += p.vx; p.y += p.vy; p.life -= 0.05;
+        ctx.fillStyle = p.color; ctx.globalAlpha = p.life;
+        ctx.fillRect(p.x, p.y, 4, 4);
+        if(p.life <= 0) particles.splice(i, 1);
+    });
+    ctx.globalAlpha = 1;
+
+    requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>GUIZMO SUPRÊME DASH</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Permanent+Marker&family=Rajdhani:wght@700&display=swap');
+        * { margin: 0; padding: 0; box-sizing: border-box; touch-action: none; user-select: none; }
+        body { background: #000; overflow: hidden; font-family: 'Rajdhani', sans-serif; height: 100vh; display: flex; align-items: center; justify-content: center; }
+        canvas { display: block; width: 100%; height: 100%; filter: contrast(1.2) brightness(1.1); }
+        
+        #ui { position: absolute; inset: 0; pointer-events: none; padding: 30px; display: flex; flex-direction: column; justify-content: space-between; }
+        #score-container { color: #fff; font-size: 40px; text-shadow: 0 0 20px #00f7ff; }
+        
+        #overlay { position: absolute; inset: 0; background: rgba(0,0,0,0.9); display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 100; backdrop-filter: blur(15px); }
+        h1 { font-family: 'Permanent Marker', cursive; font-size: 15vw; color: #fff; text-shadow: 5px 5px 0 #ff0055, -5px -5px 0 #00f7ff; text-align: center; line-height: 0.8; margin-bottom: 20px; }
+        .btn { background: #fff; color: #000; border: none; padding: 20px 60px; font-size: 30px; font-family: 'Rajdhani', sans-serif; font-weight: 900; clip-path: polygon(10% 0, 100% 0, 90% 100%, 0 100%); cursor: pointer; transition: 0.2s; }
+        .btn:active { transform: scale(0.9); background: #ff0055; color: #fff; }
+    </style>
+</head>
+<body>
+
+    <div id="overlay">
+        <h1 id="title">GUIZMO<br>SUPRÊME</h1>
+        <p style="color: #00f7ff; letter-spacing: 5px; margin-bottom: 30px;">MIAOUXX STUDIO • PRO EDITION</p>
+        <button class="btn" onclick="start()">START</button>
+    </div>
+
+    <div id="ui">
+        <div id="score-container">SCORE: <span id="scoreVal">0</span></div>
+    </div>
+
+    <canvas id="game"></canvas>
+
+<script>
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+let W, H, scale;
+
+function resize() {
+    W = canvas.width = window.innerWidth;
+    H = canvas.height = window.innerHeight;
+    scale = Math.min(W/800, H/400);
+}
+window.addEventListener('resize', resize);
+resize();
+
+let state = { active: false, frames: 0, speed: 0, score: 0, shake: 0 };
+let cat = { x: 0, y: 0, w: 80, h: 50, vy: 0, jump: -18, grounded: false, trail: [], modeOM: false, omTimer: 0, dead: false };
+let world = { obstacles: [], sushis: [], particles: [] };
+
+function start() {
+    document.getElementById("overlay").style.display = "none";
+    state = { active: true, frames: 0, speed: 10 * scale, score: 0, shake: 0 };
+    cat = { x: W * 0.15, y: H * 0.7, w: 80 * scale, h: 50 * scale, vy: 0, jump: -16 * scale, grounded: false, trail: [], modeOM: false, omTimer: 0, dead: false };
+    world = { obstacles: [], sushis: [], particles: [] };
+    loop();
+}
+
+window.addEventListener("touchstart", () => {
+    if (state.active && cat.grounded) {
+        cat.vy = cat.jump;
+        cat.grounded = false;
+        spawnParticles(cat.x, cat.y + cat.h, "#ffffff", 10);
+    } else if (cat.dead) {
+        location.reload();
+    }
+});
+
+function spawnParticles(x, y, color, count) {
+    for(let i=0; i<count; i++) {
+        world.particles.push({
+            x, y, color,
+            vx: (Math.random()-0.5)*15, vy: (Math.random()-0.5)*15,
+            life: 1.0, size: Math.random()*5 + 2
+        });
+    }
+}
+
+function drawCat() {
+    ctx.save();
+    
+    // Effet de traînée
+    cat.trail.push({x: cat.x, y: cat.y});
+    if(cat.trail.length > 8) cat.trail.shift();
+    cat.trail.forEach((t, i) => {
+        ctx.globalAlpha = i / 10;
+        ctx.fillStyle = cat.modeOM ? "#0099ff" : "#D2691E";
+        ctx.fillRect(t.x, t.y, cat.w, cat.h);
+    });
+    ctx.globalAlpha = 1;
+
+    ctx.translate(cat.x + cat.w/2, cat.y + cat.h/2);
+    if(!cat.grounded) ctx.rotate(cat.vy * 0.02);
+
+    // Glow effect
+    ctx.shadowBlur = 20;
+    ctx.shadowColor = cat.modeOM ? "#00f7ff" : "#ff8c00";
+
+    // Corps du chat
+    ctx.fillStyle = cat.modeOM ? "#ffffff" : "#8B4513";
+    ctx.beginPath();
+    ctx.roundRect(-cat.w/2, -cat.h/2, cat.w, cat.h, 15);
+    ctx.fill();
+
+    // Rayures (ou bandes OM)
+    ctx.fillStyle = cat.modeOM ? "#0099ff" : "#3E2723";
+    ctx.fillRect(-cat.w/4, -cat.h/2, 10, cat.h);
+    ctx.fillRect(cat.w/8, -cat.h/2, 10, cat.h);
+
+    // Yeux
+    ctx.fillStyle = "#000";
+    ctx.beginPath();
+    ctx.arc(cat.w/3, -cat.h/4, 4, 0, Math.PI*2);
+    ctx.fill();
+
+    // Queue ondulante
+    let tailWarp = Math.sin(state.frames * 0.2) * 15;
+    ctx.strokeStyle = ctx.fillStyle;
+    ctx.lineWidth = 8;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(-cat.w/2, 0);
+    ctx.quadraticCurveTo(-cat.w, tailWarp, -cat.w - 10, tailWarp - 10);
+    ctx.stroke();
+
+    ctx.restore();
+}
+
+function loop() {
+    if(!state.active) return;
+    state.frames++;
+    state.speed += 0.002;
+    if(state.shake > 0) state.shake *= 0.9;
+
+    // Physique
+    cat.vy += 0.8 * scale;
+    cat.y += cat.vy;
+    let groundY = H * 0.8;
+    if(cat.y + cat.h > groundY) {
+        cat.y = groundY - cat.h; cat.vy = 0; cat.grounded = true;
+    }
+
+    if(cat.modeOM) {
+        cat.omTimer--;
+        if(cat.omTimer <= 0) cat.modeOM = false;
+    }
+
+    // Spawn Objets
+    if(state.frames % 50 === 0) {
+        let r = Math.random();
+        if(r < 0.4) world.obstacles.push({x: W + 100, y: groundY - 50*scale, w: 50*scale, h: 50*scale, type: 'wasabi'});
+        else if(r < 0.8) world.sushis.push({x: W + 100, y: groundY - 150*scale - Math.random()*100, w: 40*scale, h: 30*scale, om: Math.random() < 0.15});
+        else world.obstacles.push({x: W + 100, y: -100, w: 50, h: groundY - 100, type: 'pince'});
+    }
+
+    // Update Objets
+    [...world.obstacles, ...world.sushis].forEach((o, i) => {
+        o.x -= state.speed;
+        if(o.type === 'pince') o.y = -100 + Math.sin(state.frames * 0.05) * 50;
+
+        // Collision
+        if(cat.x < o.x + o.w && cat.x + cat.w > o.x && cat.y < o.y + o.h && cat.y + cat.h > o.y) {
+            if(o.type === 'wasabi' || o.type === 'pince') {
+                if(cat.modeOM) {
+                    spawnParticles(o.x, o.y, "#00f7ff", 15);
+                    state.score += 20;
+                    world.obstacles.splice(world.obstacles.indexOf(o), 1);
+                } else {
+                    state.active = false; cat.dead = true; state.shake = 20;
+                    document.getElementById("overlay").style.display = "flex";
+                    document.getElementById("title").innerText = o.type === 'wasabi' ? "AVOCAT PIÉGÉ !" : "GUIZMO PRIS !";
+                }
+            } else {
+                spawnParticles(o.x, o.y, o.om ? "#00f7ff" : "#fff", 12);
+                state.score += o.om ? 100 : 10;
+                if(o.om) { cat.modeOM = true; cat.omTimer = 300; state.shake = 10; }
+                world.sushis.splice(world.sushis.indexOf(o), 1);
+            }
+        }
+    });
+
+    render();
+    document.getElementById("scoreVal").innerText = state.score;
+    requestAnimationFrame(loop);
+}
+
+function render() {
+    ctx.save();
+    if(state.shake > 0.5) ctx.translate((Math.random()-0.5)*state.shake, (Math.random()-0.5)*state.shake);
+
+    // Fond dégradé
+    let sky = ctx.createLinearGradient(0, 0, 0, H);
+    sky.addColorStop(0, "#000010"); sky.addColorStop(1, "#100020");
+    ctx.fillStyle = sky; ctx.fillRect(0,0,W,H);
+
+    // Grille Cyber
+    ctx.strokeStyle = "#ff005533";
+    for(let i=0; i<W; i+=50) {
+        ctx.beginPath(); ctx.moveTo(i - (state.frames*2)%50, H*0.8); ctx.lineTo(i - 200 - (state.frames*2)%50, H); ctx.stroke();
+    }
+
+    // Dessin Objets
+    world.obstacles.forEach(o => {
+        ctx.shadowBlur = 20; ctx.shadowColor = o.type === 'wasabi' ? "#3f3" : "#ff0055";
+        ctx.fillStyle = ctx.shadowColor;
+        ctx.fillRect(o.x, o.y, o.w, o.h);
+    });
+
+    world.sushis.forEach(s => {
+        ctx.shadowBlur = 15; ctx.shadowColor = s.om ? "#00f7ff" : "#fff";
+        ctx.fillStyle = ctx.shadowColor;
+        ctx.fillRect(s.x, s.y, s.w, s.h);
+        ctx.fillStyle = "#ff0000"; ctx.fillRect(s.x + s.w/2 - 5, s.y, 10, s.h);
+    });
+
+    drawCat();
+
+    // Particules
+    world.particles.forEach((p, i) => {
+        p.x += p.vx; p.y += p.vy; p.life -= 0.02;
+        ctx.fillStyle = p.color; ctx.globalAlpha = p.life;
+        ctx.fillRect(p.x, p.y, p.size, p.size);
+        if(p.life <= 0) world.particles.splice(i, 1);
+    });
+
+    ctx.restore();
+}
+</script>
+</body>
+</html>

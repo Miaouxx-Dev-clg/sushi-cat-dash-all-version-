@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Sushi Cat Dash - Miaouxx 8-bit</title>
+    <style>
+        body { margin: 0; background: #111; display: flex; justify-content: center; align-items: center; height: 100vh; font-family: 'Press Start 2P', cursive; overflow: hidden; }
+        /* Importation d'une police 8-bit pour le style */
+        @import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap');
+        canvas { 
+            border: 4px solid #555; 
+            background: #2a2a2a; 
+            box-shadow: 0 0 25px rgba(0,0,0,0.7); 
+            image-rendering: pixelated; /* Très important pour le look 8-bit */
+        }
+    </style>
+</head>
+<body>
+    <canvas id="gameCanvas"></canvas>
+
+<script>
+const canvas = document.getElementById("gameCanvas");
+const ctx = canvas.getContext("2d");
+
+canvas.width = 640; // Largeur typique pour le 8-bit (facilement divisible)
+canvas.height = 360; // Hauteur aussi
+
+// --- VARIABLES DU JEU ---
+let score = 0;
+let gameActive = true;
+let speed = 4; // Vitesse de base un peu plus lente pour le 8-bit
+let frames = 0;
+let catWasabiTimer = 0; // Pour l'animation de verdification
+
+// --- LE CHAT (Maintenant, c'est ton héros pixelisé !) ---
+const cat = {
+    x: 60,
+    y: 280, // Position initiale au sol
+    w: 40,  // Taille du chat
+    h: 40,
+    color: "#FFC0CB", // Rose bonbon
+    vY: 0,
+    gravity: 0.7,
+    jumpForce: -13,
+    isGrounded: false,
+    isGreen: false,
+    mochiLevel: 0,
+    originalColor: "#FFC0CB",
+    greenProgress: 0 // Pour la progression du vert
+};
+
+// --- OBSTACLES ET SUSHIS ---
+let obstacles = [];
+let sushis = [];
+
+// --- FONCTIONS DE DESSIN 8-BIT (Simulées avec des rectangles) ---
+function drawRectPixel(x, y, w, h, color) {
+    ctx.fillStyle = color;
+    ctx.fillRect(Math.floor(x), Math.floor(y), Math.floor(w), Math.floor(h));
+}
+
+function drawCat() {
+    let displayColor = cat.color;
+    if (cat.isGreen) {
+        // Animation de verdification progressive (simplifiée)
+        const greenFactor = Math.min(1, cat.greenProgress / 100); // 0 à 1
+        const r = parseInt(cat.originalColor.substring(1,3), 16);
+        const g = parseInt(cat.originalColor.substring(3,5), 16);
+        const b = parseInt(cat.originalColor.substring(5,7), 16);
+        
+        // Mélange la couleur originale avec le vert du wasabi
+        const mixedR = Math.floor(r * (1 - greenFactor) + 100 * greenFactor); // Wasabi R
+        const mixedG = Math.floor(g * (1 - greenFactor) + 200 * greenFactor); // Wasabi G
+        const mixedB = Math.floor(b * (1 - greenFactor) + 50 * greenFactor);  // Wasabi B
+        
+        displayColor = `rgb(${mixedR},${mixedG},${mixedB})`;
+    }
+    
+    drawRectPixel(cat.x, cat.y, cat.w, cat.h, displayColor);
+    // Yeux (petits carrés pour le 8-bit)
+    drawRectPixel(cat.x + cat.w * 0.2, cat.y + cat.h * 0.25, 5, 5, "#333");
+    drawRectPixel(cat.x + cat.w * 0.6, cat.y + cat.h * 0.25, 5, 5, "#333");
+    // Si game over et vert, on fait des croix
+    if (gameActive === false && cat.isGreen) {
+        ctx.strokeStyle = "#333";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(cat.x + cat.w * 0.2, cat.y + cat.h * 0.25); ctx.lineTo(cat.x + cat.w * 0.2 + 5, cat.y + cat.h * 0.25 + 5);
+        ctx.moveTo(cat.x + cat.w * 0.2 + 5, cat.y + cat.h * 0.25); ctx.lineTo(cat.x + cat.w * 0.2, cat.y + cat.h * 0.25 + 5);
+        ctx.moveTo(cat.x + cat.w * 0.6, cat.y + cat.h * 0.25); ctx.lineTo(cat.x + cat.w * 0.6 + 5, cat.y + cat.h * 0.25 + 5);
+        ctx.moveTo(cat.x + cat.w * 0.6 + 5, cat.y + cat.h * 0.25); ctx.lineTo(cat.x + cat.w * 0.6, cat.y + cat.h * 0.25 + 5);
+        ctx.stroke();
+    }
+}
+
+function drawObstacle(obs) {
+    drawRectPixel(obs.x, obs.y, obs.w, obs.h, "#64C832"); // Vert wasabi
+}
+
+function drawSushi(s) {
+    drawRectPixel(s.x, s.y, s.w, s.h, "#FFF"); // Riz blanc
+    drawRectPixel(s.x + 5, s.y, s.w - 10, s.h * 0.3, "#FF0000"); // Saumon rouge
+}
+
+// --- COMMANDES ---
+window.addEventListener("keydown", (e) => {
+    if (e.code === "Space") {
+        if (!gameActive) {
+            restart();
+        } else if (cat.isGrounded) {
+            cat.vY = cat.jumpForce;
+            cat.isGrounded = false;
+        }
+    }
+});
+
+function spawnStuff() {
+    if (frames % (Math.floor(120 / (1 + speed/5))) === 0) { // Fréquence augmente avec la vitesse
+        obstacles.push({ x: canvas.width + 50, y: 280, w: 30, h: 40, type: "wasabi" });
+    }
+    if (frames % (Math.floor(180 / (1 + speed/5))) === 0) {
+        sushis.push({ x: canvas.width + 50, y: 150 + Math.random() * 80, w: 20, h: 15 });
+    }
+}
+
+function update() {
+    if (!gameActive) {
+        // Si Game Over, on fait progresser la verdification
+        if (cat.isGreen && cat.greenProgress < 100) {
+            cat.greenProgress += 5; // Vitesse de verdification
+            draw();
+            requestAnimationFrame(update);
+        } else if (cat.greenProgress >= 100) {
+            draw(); // Afficher la scène finale verte
+            drawGameOverScreen();
+        }
+        return; // Ne pas mettre à jour le jeu si c'est Game Over
+    }
+
+    frames++;
+    speed += 0.0005; // Accélération progressive
+
+    // Physique du chat
+    cat.vY += cat.gravity;
+    cat.y += cat.vY;
+
+    if (cat.y + cat.h > 320) { // Le sol est à y=320 pour un canvas de 360 de haut
+        cat.y = 320 - cat.h;
+        cat.vY = 0;
+        cat.isGrounded = true;
+    }
+
+    // Gestion obstacles
+    obstacles.forEach((obs, index) => {
+        obs.x -= speed;
+        // Collision Wasabi
+        if (cat.x < obs.x + obs.w && cat.x + cat.w > obs.x && cat.y < obs.y + obs.h && cat.y + cat.h > obs.y) {
+            gameOver();
+        }
+        if (obs.x < -obs.w) obstacles.splice(index, 1);
+    });
+
+    // Gestion sushis
+    sushis.forEach((s, index) => {
+        s.x -= speed;
+        if (cat.x < s.x + s.w && cat.x + cat.w > s.x && cat.y < s.y + s.h && cat.y + cat.h > s.y) {
+            sushis.splice(index, 1);
+            score += 1; // Score par sushis
+            cat.mochiLevel++;
+            if (cat.mochiLevel % 5 === 0 && cat.mochiLevel <= 15) { // Grossit tous les 5 sushis jusqu'à 3 niveaux
+                 cat.w += 5; cat.h += 5; // Devient Mochi !
+                 cat.y -= 5; // Pour qu'il reste sur le sol quand il grossit vers le bas
+            }
+        }
+    });
+
+    spawnStuff();
+    draw();
+    requestAnimationFrame(update);
+}
+
+function draw() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    // Fond du jeu (pseudo-8-bit, lignes)
+    ctx.fillStyle = "#3a3a3a";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    for (let i = 0; i < canvas.width; i += 20) {
+        ctx.fillStyle = "#333";
+        ctx.fillRect(i, 0, 10, canvas.height);
+    }
+
+    // Tapis roulant (sol)
+    ctx.fillStyle = "#555";
+    ctx.fillRect(0, 320, canvas.width, 40);
+
+    // Dessin des objets
+    obstacles.forEach(drawObstacle);
+    sushis.forEach(drawSushi);
+    drawCat(); // Le chat est dessiné en dernier pour être au-dessus
+
+    // Affichage du Score
+    ctx.fillStyle = "#FFF";
+    ctx.font = "16px 'Press Start 2P'";
+    ctx.fillText("SCORE: " + score, 10, 30);
+}
+
+function gameOver() {
+    gameActive = false;
+    cat.isGreen = true;
+    catWasabiTimer = 0; // Reset le timer pour la verdification
+    // Ne pas appeler drawGameOverScreen ici, il sera appelé quand la verdification est complète
+}
+
+function drawGameOverScreen() {
+    ctx.fillStyle = "rgba(0,0,0,0.8)"; // Fond sombre semi-transparent
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    ctx.fillStyle = "#64C832"; // Vert wasabi pour le titre
+    ctx.font = "32px 'Press Start 2P'";
+    ctx.textAlign = "center";
+    ctx.fillText("GAME OVER", canvas.width / 2, canvas.height / 2 - 40);
+
+    ctx.fillStyle = "#FFF";
+    ctx.font = "16px 'Press Start 2P'";
+    ctx.fillText("SCORE FINAL: " + score, canvas.width / 2, canvas.height / 2 + 10);
+    ctx.fillText("APPUYE ESPACE POUR REJOUER", canvas.width / 2, canvas.height / 2 + 60);
+
+    ctx.textAlign = "left"; // Réinitialiser pour le score du jeu
+}
+
+function restart() {
+    score = 0;
+    speed = 4;
+    obstacles = [];
+    sushis = [];
+    cat.y = 280;
+    cat.w = 40;
+    cat.h = 40;
+    cat.vY = 0;
+    cat.isGrounded = false;
+    cat.isGreen = false;
+    cat.mochiLevel = 0;
+    cat.greenProgress = 0; // Réinitialiser la progression du vert
+    gameActive = true;
+    update();
+}
+
+// Lancement du jeu
+update();
+</script>
+</body>
+</html>

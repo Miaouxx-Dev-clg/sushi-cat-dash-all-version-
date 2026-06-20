@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>Sushi Cat Dash - Miaouxx Edition</title>
+    <style>
+        * { touch-action: none; -webkit-user-select: none; user-select: none; box-sizing: border-box; }
+        body { 
+            margin: 0; padding: 0; background: #000; 
+            display: flex; justify-content: center; align-items: center; 
+            height: 100vh; width: 100vw; overflow: hidden; position: fixed; 
+            font-family: 'Arial Black', sans-serif; 
+        }
+        canvas { 
+            background: #1a1a1a; image-rendering: pixelated; 
+            width: 100%; height: 100%; object-fit: contain;
+            border: 2px solid #8B4513; 
+        }
+        #menu {
+            position: absolute; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.9);
+            display: flex; flex-direction: column; justify-content: center; align-items: center;
+            z-index: 10;
+        }
+        h1 { color: #D2691E; font-size: 40px; margin-bottom: 20px; text-shadow: 3px 3px #000; text-align: center; }
+        button {
+            background: #fff; border: none; padding: 15px 40px; margin: 10px;
+            font-family: 'Arial Black', sans-serif; font-size: 20px; cursor: pointer;
+            width: 250px; border-radius: 10px; transition: 0.2s;
+        }
+        .btn-facile { background: #64C832; color: white; }
+        .btn-moyen { background: #FFA500; color: white; }
+        .btn-hardcore { background: #FF0000; color: white; }
+        button:active { transform: scale(0.9); }
+    </style>
+</head>
+<body>
+    <div id="menu">
+        <h1>SUSHI CAT DASH</h1>
+        <button class="btn-facile" onclick="startGame('facile')">FACILE</button>
+        <button class="btn-moyen" onclick="startGame('moyen')">MOYEN</button>
+        <button class="btn-hardcore" onclick="startGame('hardcore')">HARDCORE</button>
+    </div>
+    <canvas id="gameCanvas" style="display:none;"></canvas>
+
+<script>
+const canvas = document.getElementById("gameCanvas");
+const ctx = canvas.getContext("2d");
+const menu = document.getElementById("menu");
+
+canvas.width = 800; canvas.height = 400;
+
+let score = 0;
+let gameActive = false;
+let speed = 8;
+let frames = 0;
+let lastSpawnX = 0; 
+let currentDifficulty = 'moyen';
+let config = { cooldown: 350, accel: 0.005 };
+
+const cat = {
+    x: 80, y: 300, w: 70, h: 45,
+    baseColor: "#8B4513", 
+    stripeColor: "#3E2723", 
+    vY: 0, gravity: 1.1, jumpForce: -19,
+    isGrounded: false, isGreen: false, greenProgress: 0,
+    invincible: false, invincTimer: 0,
+    rotation: 0
+};
+
+let obstacles = [];
+let dangerArms = []; 
+let sushis = []; 
+let finalArmY = -200; 
+
+function startGame(diff) {
+    currentDifficulty = diff;
+    menu.style.display = "none";
+    canvas.style.display = "block";
+    if (diff === 'facile') { speed = 6; config.cooldown = 450; config.accel = 0.003; }
+    else if (diff === 'moyen') { speed = 8; config.cooldown = 350; config.accel = 0.005; }
+    else { speed = 11; config.cooldown = 220; config.accel = 0.008; }
+    restart();
+}
+
+function handleAction(e) {
+    if (e) e.preventDefault();
+    if (!gameActive && (finalArmY > 50 || !cat.isGreen) && canvas.style.display === "block") {
+        menu.style.display = "flex";
+        canvas.style.display = "none";
+    } else if (cat.isGrounded && gameActive) {
+        cat.vY = cat.jumpForce;
+        cat.isGrounded = false;
+    }
+}
+
+window.addEventListener("pointerdown", handleAction);
+window.addEventListener("keydown", (e) => { if (e.code === "Space") handleAction(e); });
+
+function drawCat(x, y, w, h) {
+    ctx.save();
+    ctx.translate(x + w / 2, y + h / 2);
+    ctx.rotate(cat.rotation);
+
+    let isInvinc = cat.invincible && frames % 6 < 3;
+    let tailWave = Math.sin(frames * 0.2) * 8;
+
+    function drawGuizmoShape() {
+        ctx.fillRect(-w/2, -h/2, w, h);
+        ctx.fillRect(-w/2 + 5, -h/2 - 10, 12, 10); 
+        ctx.fillRect(w/2 - 30, -h/2 - 10, 12, 10); 
+        ctx.fillRect(-w/2 - 18, -h/2 + 10 + tailWave, 18, 10);
+    }
+
+    ctx.fillStyle = isInvinc ? "#FFD700" : cat.baseColor;
+    drawGuizmoShape();
+
+    if (!isInvinc) {
+        ctx.fillStyle = cat.stripeColor;
+        ctx.fillRect(-w/2 + 10, -h/2, 4, 25);
+        ctx.fillRect(-w/2 + 25, -h/2, 4, 30);
+        ctx.fillRect(-w/2 + 40, -h/2, 4, 25);
+    }
+
+    if (cat.isGreen) {
+        ctx.globalCompositeOperation = "source-atop";
+        ctx.fillStyle = "#64C832";
+        ctx.fillRect(-w/2 - 20, h/2 - cat.greenProgress - 10, w + 40, cat.greenProgress + 20);
+        ctx.globalCompositeOperation = "source-over";
+    }
+
+    ctx.fillStyle = "black";
+    if (gameActive) {
+        ctx.fillRect(w/2 - 22, -h/2 + 12, 6, 6);
+    } else {
+        ctx.font = "bold 15px Arial"; ctx.fillText("X", w/2 - 18, -h/2 + 20);
+    }
+
+    ctx.restore();
+}
+
+function update() {
+    if (gameActive) {
+        frames++;
+        speed += config.accel; 
+        cat.vY += cat.gravity;
+        cat.y += cat.vY;
+
+        if (!cat.isGrounded) { cat.rotation += 0.15; } else { cat.rotation = 0; }
+
+        if (cat.y + cat.h > 350) { cat.y = 350 - cat.h; cat.vY = 0; cat.isGrounded = true; }
+        
+        if (cat.invincible) {
+            cat.invincTimer--;
+            if (cat.invincTimer <= 0) cat.invincible = false;
+        }
+
+        if (800 - lastSpawnX > config.cooldown) {
+            let rand = Math.random();
+            if (rand < 0.02) { obstacles.push({ x: 850, y: 310, w: 40, h: 40 }); lastSpawnX = 850; }
+            else if (rand < 0.04) { dangerArms.push({ x: 850, y: -120, w: 40 }); lastSpawnX = 850; }
+            else if (rand < 0.07) { 
+                let isGold = Math.random() < 0.15; 
+                sushis.push({ x: 850, y: 150 + Math.random() * 100, w: 35, h: 25, gold: isGold });
+                lastSpawnX = 850;
+            }
+        }
+        lastSpawnX -= speed;
+
+        for (let i = obstacles.length - 1; i >= 0; i--) {
+            let o = obstacles[i]; o.x -= speed;
+            if (cat.x < o.x + o.w && cat.x + cat.w > o.x && cat.y < o.y + o.h && cat.y + cat.h > o.y) {
+                if (cat.invincible) { obstacles.splice(i, 1); score += 2; }
+                else { gameActive = false; cat.isGreen = true; }
+            } else if (o.x < -100) { obstacles.splice(i, 1); score++; }
+        }
+        for (let i = dangerArms.length - 1; i >= 0; i--) {
+            let a = dangerArms[i]; a.x -= speed;
+            a.y = -120 + Math.sin(frames * 0.1) * 130; 
+            if (cat.x < a.x + a.w && cat.x + cat.w > a.x && cat.y < a.y + 200) {
+                if (cat.invincible) { dangerArms.splice(i, 1); score += 2; }
+                else { gameActive = false; cat.isGreen = false; }
+            } else if (a.x < -100) { dangerArms.splice(i, 1); score++; }
+        }
+        for (let i = sushis.length - 1; i >= 0; i--) {
+            let s = sushis[i]; s.x -= speed;
+            if (cat.x < s.x + s.w && cat.x + cat.w > s.x && cat.y < s.y + s.h && cat.y + cat.h > s.y) {
+                if (s.gold) { cat.invincible = true; cat.invincTimer = 180; } else { score += 10; }
+                sushis.splice(i, 1);
+            } else if (s.x < -100) sushis.splice(i, 1);
+        }
+    } else if (cat.isGreen) {
+        if (cat.greenProgress < cat.h + 20) cat.greenProgress += 2;
+        else if (finalArmY < cat.y - 40) finalArmY += 10;
+    }
+    draw();
+    requestAnimationFrame(update);
+}
+
+function draw() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = "#333"; ctx.fillRect(0, 350, canvas.width, 50);
+    ctx.fillStyle = "#444";
+    for(let i=0; i<10; i++) {
+        let lx = (i * 100 - (frames * speed) % 100);
+        ctx.fillRect(lx, 350, 20, 50);
+    }
+
+    drawCat(cat.x, cat.y, cat.w, cat.h);
+
+    dangerArms.forEach(arm => {
+        ctx.fillStyle = "#777"; ctx.fillRect(arm.x+15, 0, 10, arm.y+180);
+        ctx.fillStyle = "#555"; ctx.fillRect(arm.x, arm.y+180, 40, 20);
+    });
+
+    sushis.forEach(s => {
+        ctx.fillStyle = s.gold ? "#FFD700" : "#FFF"; ctx.fillRect(s.x, s.y, s.w, s.h);
+        ctx.fillStyle = s.gold ? "#FFA500" : "#FF0000"; ctx.fillRect(s.x, s.y, s.w, 8);
+    });
+
+    if (!gameActive && cat.isGreen) {
+        ctx.fillStyle = "#777"; ctx.fillRect(cat.x+25, 0, 10, finalArmY);
+        ctx.fillStyle = "#555"; ctx.fillRect(cat.x, finalArmY, 60, 20);
+    }
+
+    ctx.fillStyle = "#64C832";
+    obstacles.forEach(obs => ctx.fillRect(obs.x, obs.y, obs.w, obs.h));
+
+    ctx.fillStyle = "white"; ctx.font = "bold 25px Arial"; ctx.textAlign = "left";
+    ctx.fillText("SCORE: " + score, 20, 40);
+
+    if (!gameActive && (finalArmY > 50 || !cat.isGreen)) {
+        ctx.fillStyle = "rgba(0,0,0,0.9)"; ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = "#D2691E"; ctx.textAlign = "center"; ctx.font = "bold 30px Arial";
+        
+        // --- NOUVEAUX MESSAGES ICI ---
+        let message = cat.isGreen ? "« Ah... c’était pas de l’avocat... »" : "DIRECTION LA BOÎTE À SUSHI !";
+        ctx.fillText(message, canvas.width/2, 160);
+        
+        ctx.font = "bold 24px Arial"; ctx.fillStyle = "white";
+        ctx.fillText("SCORE FINAL: " + score, canvas.width/2, 260);
+        ctx.font = "18px Arial"; ctx.fillText("Touche pour le menu", canvas.width/2, 310);
+    }
+}
+
+function restart() {
+    obstacles = []; dangerArms = []; sushis = []; score = 0; frames = 0; gameActive = true;
+    cat.isGreen = false; cat.greenProgress = 0; finalArmY = -200; lastSpawnX = 0;
+    cat.invincible = false; cat.invincTimer = 0; cat.rotation = 0;
+}
+
+update();
+</script>
+</body>
+</html>

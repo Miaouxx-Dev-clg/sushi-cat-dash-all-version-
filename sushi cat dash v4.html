@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Sushi Cat Dash - Miaouxx 8-bit</title>
+    <style>
+        body { margin: 0; background: #111; display: flex; justify-content: center; align-items: center; height: 100vh; font-family: 'Press Start 2P', cursive; overflow: hidden; }
+        @import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap');
+        canvas { 
+            border: 4px solid #555; 
+            background: #2a2a2a; 
+            box-shadow: 0 0 25px rgba(0,0,0,0.7); 
+            image-rendering: pixelated; 
+        }
+    </style>
+</head>
+<body>
+    <canvas id="gameCanvas"></canvas>
+
+<script>
+const canvas = document.getElementById("gameCanvas");
+const ctx = canvas.getContext("2d");
+
+canvas.width = 640;
+canvas.height = 360;
+
+let score = 0;
+let gameActive = true;
+let speed = 4;
+let frames = 0;
+
+const cat = {
+    x: 60,
+    y: 280,
+    w: 40,
+    h: 40,
+    color: "#FFC0CB",
+    vY: 0,
+    gravity: 0.7,
+    jumpForce: -13,
+    isGrounded: false,
+    isGreen: false,
+    greenProgress: 0, // De 0 à 100
+    originalColor: "#FFC0CB"
+};
+
+let obstacles = [];
+let sushis = [];
+
+function drawRectPixel(x, y, w, h, color) {
+    ctx.fillStyle = color;
+    ctx.fillRect(Math.floor(x), Math.floor(y), Math.floor(w), Math.floor(h));
+}
+
+// --- ANIMATION DE VERDISSEMENT ---
+function drawCat() {
+    // 1. Corps normal
+    drawRectPixel(cat.x, cat.y, cat.w, cat.h, cat.color);
+
+    // 2. Le verdissement (remplissage vertical)
+    if (cat.isGreen) {
+        let fillHeight = (cat.h * cat.greenProgress) / 100;
+        // On dessine le vert en partant du bas du chat
+        drawRectPixel(cat.x, cat.y + cat.h - fillHeight, cat.w, fillHeight, "#64C832");
+    }
+
+    // 3. Les Yeux
+    if (cat.isGreen && cat.greenProgress >= 100) {
+        // Yeux en croix X X
+        ctx.strokeStyle = "#333";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        // Oeil gauche
+        ctx.moveTo(cat.x + 10, cat.y + 12); ctx.lineTo(cat.x + 18, cat.y + 20);
+        ctx.moveTo(cat.x + 18, cat.y + 12); ctx.lineTo(cat.x + 10, cat.y + 20);
+        // Oeil droit
+        ctx.moveTo(cat.x + 24, cat.y + 12); ctx.lineTo(cat.x + 32, cat.y + 20);
+        ctx.moveTo(cat.x + 32, cat.y + 12); ctx.lineTo(cat.x + 24, cat.y + 20);
+        ctx.stroke();
+    } else {
+        // Yeux normaux
+        drawRectPixel(cat.x + 10, cat.y + 12, 6, 6, "#333");
+        drawRectPixel(cat.x + 26, cat.y + 12, 6, 6, "#333");
+    }
+}
+
+function drawObstacle(obs) {
+    drawRectPixel(obs.x, obs.y, obs.w, obs.h, "#64C832");
+}
+
+function drawSushi(s) {
+    drawRectPixel(s.x, s.y, s.w, s.h, "#FFF");
+    drawRectPixel(s.x + 4, s.y, s.w - 8, s.h * 0.4, "#FF4444");
+}
+
+window.addEventListener("keydown", (e) => {
+    if (e.code === "Space") {
+        if (!gameActive && cat.greenProgress >= 100) {
+            restart();
+        } else if (cat.isGrounded && gameActive) {
+            cat.vY = cat.jumpForce;
+            cat.isGrounded = false;
+        }
+    }
+});
+
+function spawnStuff() {
+    if (frames % (Math.floor(110 / (1 + speed/6))) === 0) {
+        obstacles.push({ x: canvas.width + 50, y: 280, w: 30, h: 40 });
+    }
+    if (frames % 140 === 0) {

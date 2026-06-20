@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Miaouxx Studio - Wasabi Animation</title>
+    <style>
+        body { margin: 0; background: #1a1a1a; display: flex; justify-content: center; align-items: center; height: 100vh; font-family: 'Arial Black', sans-serif; overflow: hidden; }
+        canvas { border: 4px solid #444; background: #222; image-rendering: pixelated; box-shadow: 0 0 30px rgba(0,0,0,0.8); }
+    </style>
+</head>
+<body>
+    <canvas id="gameCanvas"></canvas>
+
+<script>
+const canvas = document.getElementById("gameCanvas");
+const ctx = canvas.getContext("2d");
+canvas.width = 800;
+canvas.height = 400;
+
+// CONFIGURATION
+let score = 0;
+let gameActive = true;
+let speed = 5;
+let frames = 0;
+let particles = [];
+
+const cat = {
+    x: 100, y: 300, w: 60, h: 60,
+    color: "#FFC0CB", 
+    vY: 0, gravity: 0.8, jumpForce: -16,
+    isGrounded: false,
+    isGreen: false,
+    greenProgress: 0 // De 0 à 60 (la hauteur du chat)
+};
+
+let obstacles = [];
+
+// ÉCOUTEUR CLAVIER
+window.addEventListener("keydown", (e) => {
+    if (e.code === "Space") {
+        if (!gameActive && cat.greenProgress >= cat.h) restart();
+        else if (cat.isGrounded && gameActive) {
+            cat.vY = cat.jumpForce;
+            cat.isGrounded = false;
+        }
+    }
+});
+
+function createSmoke(x, y) {
+    particles.push({
+        x: x, y: y,
+        size: Math.random() * 10 + 5,
+        vX: (Math.random() - 0.5) * 2,
+        vY: -Math.random() * 3,
+        life: 1.0
+    });
+}
+
+function update() {
+    if (gameActive) {
+        frames++;
+        speed += 0.001;
+        cat.vY += cat.gravity;
+        cat.y += cat.vY;
+
+        if (cat.y + cat.h > 350) {
+            cat.y = 350 - cat.h;
+            cat.vY = 0;
+            cat.isGrounded = true;
+        }
+
+        if (frames % 100 === 0) {
+            obstacles.push({ x: 850, y: 310, w: 40, h: 40 });
+        }
+
+        obstacles.forEach((obs, i) => {
+            obs.x -= speed;
+            if (cat.x < obs.x + obs.w && cat.x + cat.w > obs.x && cat.y < obs.y + obs.h && cat.y + cat.h > obs.y) {
+                gameActive = false;
+                cat.isGreen = true;
+            }
+            if (obs.x < -50) obstacles.splice(i, 1);
+        });
+    } else {
+        // ANIMATION DE VERDISSAGE (Le vert monte)
+        if (cat.greenProgress < cat.h) {
+            cat.greenProgress += 0.8; 
+            // On crée de la fumée pendant que ça monte
+            if (Math.random() > 0.5) createSmoke(cat.x + Math.random() * cat.w, cat.y + cat.h - cat.greenProgress);
+        }
+    }
+
+    // Update particules
+    particles.forEach((p, i) => {
+        p.x += p.vX; p.y += p.vY; p.life -= 0.02;
+        if (p.life <= 0) particles.splice(i, 1);
+    });
+
+    draw();
+    requestAnimationFrame(update);
+}
+
+function draw() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    // SOL
+    ctx.fillStyle = "#333";
+    ctx.fillRect(0, 350, canvas.width, 50);
+
+    // DESSIN DU CHAT
+    // 1. Corps normal
+    ctx.fillStyle = cat.color;
+    ctx.fillRect(cat.x, cat.y, cat.w, cat.h);
+
+    // 2. Le "Verdissage" qui monte
+    if (cat.isGreen) {
+        ctx.fillStyle = "#64C832";
+        ctx.fillRect(cat.x, cat.y + cat.h - cat.greenProgress, cat.w, cat.greenProgress);
+    }
+
+    // 3. Les Yeux
+    if (cat.greenProgress >= cat.h) {
+        // Yeux en croix (X X)
+        ctx.strokeStyle = "black"; ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(cat.x+15, cat.y+15); ctx.lineTo(cat.x+25, cat.y+25);
+        ctx.moveTo(cat.x+25, cat.y+15); ctx.lineTo(cat.x+15, cat.y+25);
+        ctx.moveTo(cat.x+35, cat.y+15); ctx.lineTo(cat.x+45, cat.y+25);
+        ctx.moveTo(cat.x+45, cat.y+15); ctx.lineTo(cat.x+35, cat.y+25);
+        ctx.stroke();
+    } else {
+        // Yeux normaux
+        ctx.fillStyle = "black";
+        ctx.fillRect(cat.x + 15, cat.y + 15, 8, 8);
+        ctx.fillRect(cat.x + 37, cat.y + 15, 8, 8);
+    }
+
+    // OBSTACLES
+    ctx.fillStyle = "#64C832";
+    obstacles.forEach(obs => ctx.fillRect(obs.x, obs.y, obs.w, obs.h));
+
+    // PARTICULES DE FUMÉE
+    particles.forEach(p => {
+        ctx.fillStyle = `rgba(100, 200, 50, ${p.life})`;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+        ctx.fill();
+    });
+
+    // TEXTE GAME OVER
+    if (!gameActive && cat.greenProgress >= cat.h) {
+        ctx.fillStyle = "rgba(0,0,0,0.5)";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = "#64C832";
+        ctx.font = "40px Arial Black";
+        ctx.textAlign = "center";
+        ctx.fillText("ARGH, TROP PIQUANT !", canvas.width/2, 180);
+        ctx.fillStyle = "white";
+        ctx.font = "20px Arial";
+        ctx.fillText("Appuie sur ESPACE pour recommencer", canvas.width/2, 230);
+    }
+}
+
+function restart() {
+    obstacles = []; score = 0; speed = 5; gameActive = true;
+    cat.isGreen = false; cat.greenProgress = 0; cat.y = 300;
+}
+
+update();
+</script>
+</body>
+</html>

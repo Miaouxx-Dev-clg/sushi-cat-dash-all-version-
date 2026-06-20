@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <title>Sushi Cat Dash - Miaouxx Studio</title>
+    <style>
+        body { margin: 0; background: #111; display: flex; justify-content: center; align-items: center; height: 100vh; font-family: 'Arial Black', sans-serif; overflow: hidden; }
+        canvas { border: 4px solid #555; background: #1a1a1a; image-rendering: pixelated; box-shadow: 0 0 30px #000; }
+    </style>
+</head>
+<body>
+    <canvas id="gameCanvas"></canvas>
+
+<script>
+const canvas = document.getElementById("gameCanvas");
+const ctx = canvas.getContext("2d");
+canvas.width = 640;
+canvas.height = 360;
+
+// VARIABLES
+let score = 0;
+let gameActive = true;
+let speed = 4;
+let frames = 0;
+let causeDeMort = ""; // Pour savoir quelle phrase afficher
+
+const cat = {
+    x: 80, y: 280, w: 40, h: 40,
+    color: "#FFC0CB", vY: 0, gravity: 0.7, jumpForce: -13,
+    isGrounded: false, isGreen: false, greenProgress: 0
+};
+
+let obstacles = []; 
+let sushis = [];
+
+window.addEventListener("keydown", (e) => {
+    if (e.code === "Space") {
+        if (!gameActive && cat.greenProgress >= 100) restart();
+        else if (cat.isGrounded && gameActive) {
+            cat.vY = cat.jumpForce;
+            cat.isGrounded = false;
+        }
+    }
+});
+
+function update() {
+    if (!gameActive) {
+        if (cat.greenProgress < 100) cat.greenProgress += 2;
+        draw();
+        requestAnimationFrame(update);
+        return;
+    }
+
+    frames++;
+    speed += 0.0006;
+
+    cat.vY += cat.gravity;
+    cat.y += cat.vY;
+    if (cat.y + cat.h > 320) {
+        cat.y = 320 - cat.h;
+        cat.vY = 0;
+        cat.isGrounded = true;
+    }
+
+    // SPAWN OBSTACLES (Wasabi ou Bras)
+    if (frames % 100 === 0) {
+        let type = Math.random() > 0.5 ? "bras" : "wasabi";
+        if (type === "wasabi") {
+            obstacles.push({ x: 640, y: 280, w: 30, h: 40, type: "wasabi" });
+        } else {
+            // Bras caché en haut
+            obstacles.push({ x: 400 + Math.random()*200, y: -250, w: 30, h: 220, type: "bras", targetY: -20 });
+        }
+    }
+
+    // SPAWN SUSHIS (Toujours accessibles)
+    if (frames % 130 === 0) {
+        sushis.push({ x: 640, y: 200 + Math.random() * 60, w: 25, h: 15 });
+    }
+
+    obstacles.forEach((obs, i) => {
+        obs.x -= speed;
+        if(obs.type === "bras" && obs.y < obs.targetY) {
+            obs.y += 12; // Descente rapide
+        }
+
+        if (cat.x < obs.x + obs.w && cat.x + cat.w > obs.x && cat.y < obs.y + obs.h && cat.y + cat.h > obs.y) {
+            gameActive = false;
+            cat.isGreen = true;
+            // On choisit la phrase selon l'obstacle
+            causeDeMort = (obs.type === "bras") ? "JE T'AI EU PETIT CHAT !" : "AH C'ÉTAIT PAS DE L'AVOCAT...";
+        }
+        if (obs.x < -100) obstacles.splice(i, 1);
+    });
+
+    sushis.forEach((s, i) => {
+        s.x -= speed;
+        if (cat.x < s.x + s.w && cat.x + cat.w > s.x && cat.y < s.y + s.h && cat.y + cat.h > s.y) {
+            sushis.splice(i, 1);
+            score += 10;
+        }
+        if (s.x < -50) sushis.splice(i, 1);
+    });
+
+    draw();
+    requestAnimationFrame(update);
+}
+
+function draw() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    // 1. CHEF POULPE
+    let rire = Math.sin(frames * 0.15) * 8;
+    ctx.fillStyle = "#331111";
+    ctx.beginPath();
+    ctx.arc(520, 160 + rire, 50, 0, Math.PI * 2);
+    ctx.fill();
+    for(let i=0; i<4; i++) {
+        ctx.fillRect(480 + (i*30), 180 + rire, 15, 60 + Math.sin(frames*0.1 + i)*15);
+    }
+
+    // 2. SOL
+    ctx.fillStyle = "#444";
+    ctx.fillRect(0, 320, canvas.width, 40);
+
+    // 3. OBSTACLES
+    obstacles.forEach(o => {
+        if (o.type === "wasabi") {
+            ctx.fillStyle = "#64C832";
+            ctx.fillRect(o.x, o.y, o.w, o.h);
+        } else {
+            ctx.fillStyle = "#888"; // Couleur bras
+            ctx.fillRect(o.x, o.y, o.w, o.h);
+            ctx.fillStyle = "#555"; // Pince
+            ctx.fillRect(o.x - 5, o.y + o.h - 5, o.w + 10, 10);
+        }
+    });
+
+    // 4. SUSHIS
+    sushis.forEach(s => {
+        ctx.fillStyle = "white"; ctx.fillRect(s.x, s.y, s.w, s.h);
+        ctx.fillStyle = "red"; ctx.fillRect(s.x + 4, s.y, s.w - 8, 4);
+    });
+
+    // 5. CHAT
+    ctx.fillStyle = cat.color;
+    ctx.fillRect(cat.x, cat.y, cat.w, cat.h);
+    if (cat.isGreen) {
+        ctx.fillStyle = "#64C832";
+        let hV = (cat.h * cat.greenProgress) / 100;
+        ctx.fillRect(cat.x, cat.y + cat.h - hV, cat.w, hV);
+    }
+
+    // Yeux
+    ctx.fillStyle = "black";
+    if (cat.greenProgress >= 100) {
+        ctx.font = "14px Arial";
+        ctx.fillText("X X", cat.x + 8, cat.y + 20);
+    } else {
+        ctx.fillRect(cat.x + 8, cat.y + 10, 6, 6);
+        ctx.fillRect(cat.x + 26, cat.y + 10, 6, 6);
+    }
+
+    // SCORE
+    ctx.fillStyle =

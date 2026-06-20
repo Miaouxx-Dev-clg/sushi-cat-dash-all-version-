@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>MIAOUXX : DROIT AU BUT</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Black+Ops+One&display=swap');
+        
+        * { margin: 0; padding: 0; box-sizing: border-box; touch-action: none; user-select: none; }
+        body { background: #000; overflow: hidden; font-family: 'Black Ops One', cursive; height: 100vh; width: 100vw; }
+        canvas { display: block; width: 100%; height: 100%; }
+        
+        #ui {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            pointer-events: none; display: flex; flex-direction: column; justify-content: space-between;
+        }
+        #score-box { padding: 30px; font-size: 30px; color: #fff; text-shadow: 0 0 10px #0099ff; }
+
+        #menu {
+            position: absolute; inset: 0; background: rgba(0, 0, 0, 0.9);
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            z-index: 1000; transition: 0.5s;
+        }
+        h1 { font-size: 12vw; color: #fff; text-align: center; line-height: 0.9; margin-bottom: 20px; text-shadow: 5px 5px 0 #0099ff; }
+        .btn {
+            background: #0099ff; color: #fff; border: none; padding: 20px 60px;
+            font-size: 30px; font-family: 'Black Ops One'; border-radius: 10px;
+            cursor: pointer; pointer-events: auto; box-shadow: 0 0 20px #0099ff;
+        }
+        .hidden { opacity: 0; pointer-events: none; }
+    </style>
+</head>
+<body>
+
+    <div id="menu">
+        <h1>MIAOUXX<br>ULTIMATE</h1>
+        <p style="color: #0099ff; margin-bottom: 20px;">EDITION DROIT AU BUT ⚽</p>
+        <button class="btn" onclick="start()">JOUER</button>
+    </div>
+
+    <div id="ui">
+        <div id="score-box">SCORE: <span id="sVal">0</span></div>
+    </div>
+
+    <canvas id="c"></canvas>
+
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const menu = document.getElementById('menu');
+const sVal = document.getElementById('sVal');
+
+let W, H, scale;
+function resize() {
+    W = canvas.width = window.innerWidth;
+    H = canvas.height = window.innerHeight;
+    scale = Math.min(W/800, H/400);
+}
+window.addEventListener('resize', resize);
+resize();
+
+let game = { active: false, score: 0, speed: 0, frames: 0 };
+let player = { x: 0, y: 0, w: 60, h: 40, vy: 0, jumps: 0, power: false, pTimer: 0 };
+let objects = [];
+let particles = [];
+
+function start() {
+    game = { active: true, score: 0, speed: 7 * scale, frames: 0 };
+    player = { x: W * 0.15, y: H * 0.7, w: 70 * scale, h: 45 * scale, vy: 0, jumps: 0, power: false, pTimer: 0 };
+    objects = [];
+    particles = [];
+    menu.classList.add('hidden');
+    loop();
+}
+
+window.addEventListener('pointerdown', () => {
+    if(game.active && player.jumps < 2) {
+        player.vy = -H * 0.022;
+        player.jumps++;
+        spawnParts(player.x, player.y + player.h, "#fff", 5);
+    } else if (!game.active) {
+        start();
+    }
+});
+
+function spawnParts(x, y, color, count) {
+    for(let i=0; i<count; i++) {
+        particles.push({x, y, vx: (Math.random()-0.5)*10, vy: (Math.random()-0.5)*10, life: 1, color});
+    }
+}
+
+function drawPlayer() {
+    ctx.save();
+    ctx.translate(player.x + player.w/2, player.y + player.h/2);
+    
+    // Rotation si saut
+    if(player.jumps > 0) ctx.rotate(player.vy * 0.05);
+
+    // Effet OM
+    if(player.power) {
+        ctx.shadowBlur = 20; ctx.shadowColor = "#00f7ff";
+        ctx.fillStyle = "#fff";
+    } else {
+        ctx.fillStyle = "#8B4513";
+    }
+
+    // Corps Guizmo
+    ctx.beginPath();
+    ctx.rect(-player.w/2, -player.h/2, player.w, player.h); // Plus sûr que roundRect
+    ctx.fill();
+
+    // Bandes (OM ou Tigrées)
+    ctx.fillStyle = player.power ? "#0099ff" : "#3E2723";
+    ctx.fillRect(-player.w/4, -player.h/2, 10*scale, player.h);
+    ctx.fillRect(player.w/8, -player.h/2, 10*scale, player.h);
+
+    // Yeux
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(player.w/4, -player.h/4, 10*scale, 10*scale);
+    ctx.fillStyle = "#000";
+    ctx.fillRect(player.w/4 + 5*scale, -player.h/4 + 2*scale, 4*scale, 4*scale);
+
+    ctx.restore();
+}
+
+function loop() {
+    if(!game.active) return;
+    game.frames++;
+    game.speed += 0.002;
+    sVal.innerText = game.score;
+
+    // Fond
+    ctx.fillStyle = "#050510";
+    ctx.fillRect(0, 0, W, H);
+
+    // Sol
+    let groundY = H * 0.8;
+    ctx.fillStyle = "#0099ff";
+    ctx.fillRect(0, groundY, W, 4);
+
+    // Physique
+    player.vy += 0.8 * scale;
+    player.y += player.vy;
+    if(player.y + player.h > groundY) {
+        player.y = groundY - player.h;
+        player.vy = 0; player.jumps = 0;
+    }
+
+    if(player.power) {
+        player.pTimer--;
+        if(player.pTimer <= 0) player.power = false;
+    }
+
+    // Spawner
+    if(game.frames % 60 === 0) {
+        let r = Math.random();
+        if(r < 0.4) objects.push({x: W+100, y: groundY-40*scale, w: 40*scale, h: 40*scale, t: 'wasabi'});
+        else if (r < 0.8) objects.push({x: W+100, y: groundY-150*scale, w: 35*scale, h: 35*scale, t: 'sushi', om: Math.random()<0.2});
+        else objects.push({x: W+100, y: 0, w: 40*scale, h: groundY-100*scale, t: 'pince'});
+    }
+
+    // Objets
+    for(let i=objects.length-1; i>=0; i--) {
+        let o = objects[i];
+        o.x -= game.speed;
+
+        // Collision
+        if(player.x < o.x + o.w && player.x + player.w > o.x && player.y < o.y + o.h && player.y + player.h > o.y) {
+            if(o.t === 'sushi') {
+                spawnParts(o.x, o.y, o.om ? "#00f7ff" : "#fff", 10);
+                game.score += o.om ? 50 : 10;
+                if(o.om) { player.power = true; player.pTimer = 300; }
+                objects.splice(i, 1);
+            } else if (player.power) {
+                spawnParts(o.x, o.y, "#0099ff", 15);
+                objects.splice(i, 1);
+            } else {
+                game.active = false;
+                setTimeout(() => {
+                    menu.classList.remove('hidden');
+                    document.querySelector('h1').innerText = "GAME OVER";
+                }, 500);
+            }
+        }
+
+        // Dessin Objets
+        ctx.fillStyle = o.t === 'wasabi' ? "#3f3" : (o.t === 'sushi' ? (o.om ? "#00f7ff" : "#fff") : "#ff0055");
+        ctx.fillRect(o.x, o.y, o.w, o.h);
+        if(o.x < -100) objects.splice(i, 1);
+    }
+
+    // Particules
+    particles.forEach((p, i) => {
+        p.x += p.vx; p.y += p.vy; p.life -= 0.02;
+        ctx.globalAlpha = p.life; ctx.fillStyle = p.color;
+        ctx.fillRect(p.x, p.y, 4, 4);
+        if(p.life <= 0) particles.splice(i, 1);
+    });
+    ctx.globalAlpha = 1;
+
+    drawPlayer();
+    requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>
